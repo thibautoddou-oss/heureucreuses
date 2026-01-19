@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Heures creuses – Départ différé</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: -apple-system, system-ui, sans-serif; margin: 24px; }
+    .card { max-width: 560px; padding: 18px; border: 1px solid rgba(127,127,127,.35); border-radius: 14px; }
+    .big { font-size: 44px; font-weight: 800; margin: 10px 0 6px; letter-spacing: .2px; }
+    .sub { opacity: .8; }
+    .mono { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+    .row { display:flex; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+    .pill { padding: 6px 10px; border: 1px solid rgba(127,127,127,.35); border-radius: 999px; }
+    hr { border: 0; border-top: 1px solid rgba(127,127,127,.25); margin: 14px 0; }
+    button { font: inherit; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(127,127,127,.35); background: transparent; cursor: pointer; }
+    button:active { transform: translateY(1px); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="row">
+      <div class="pill sub mono" id="now">Maintenant : —</div>
+      <div class="pill sub mono" id="status">Statut : —</div>
+    </div>
+
+    <div class="big mono" id="delay">Départ différé : —</div>
+    <div class="sub" id="detail">—</div>
+
+    <hr />
+
+    <div class="sub">
+      Heures creuses : <span class="mono">00:56–06:56</span> et <span class="mono">14:26–16:26</span> •
+      Incrément machine : <span class="mono">1h</span>
+    </div>
+
+    <div style="margin-top:14px">
+      <button id="copyBtn">Copier “Départ différé : Xh”</button>
+    </div>
+  </div>
+
+<script>
+(function(){
+  // Plages heures creuses (minutes depuis minuit)
+  const windows = [
+    { start: 0*60+56, end: 6*60+56 },
+    { start: 14*60+26, end: 16*60+26 },
+  ];
+
+  const pad2 = n => String(n).padStart(2,'0');
+
+  function minutesSinceMidnight(d){
+    return d.getHours()*60 + d.getMinutes();
+  }
+
+  function fmtHMfromMinutes(m){
+    m = ((m % (24*60)) + (24*60)) % (24*60);
+    const h = Math.floor(m/60), mn = m%60;
+    return `${pad2(h)}:${pad2(mn)}`;
+  }
+
+  function inWindow(t, w){
+    // w.start <= t < w.end (fin exclue)
+    return t >= w.start && t < w.end;
+  }
+
+  function nextStartDelayMinutes(nowMins){
+    // Si on est déjà en HC => 0
+    for (const w of windows){
+      if (inWindow(nowMins, w)) return 0;
+    }
+
+    // Sinon: prochaine ouverture de fenêtre (aujourd'hui ou demain)
+    let best = Infinity;
+    for (const w of windows){
+      let delta = w.start - nowMins;
+      if (delta < 0) delta += 24*60; // demain
+      if (delta < best) best = delta;
+    }
+    return best;
+  }
+
+  function compute(){
+    const now = new Date();
+    const nowM = minutesSinceMidnight(now);
+
+    // minutes d'attente jusqu'au début de la prochaine plage HC (ou 0 si déjà dedans)
+    const waitMin = nextStartDelayMinutes(nowM);
+
+    // Arrondi au dessus à l'heure (incréments de 1h)
+    const waitHours = Math.ceil(waitMin / 60);
+
+    // Détails
+    const targetStartM = nowM + waitHours*60;
+    const targetHM = fmtHMfromMinutes(targetStartM);
+
+    // statut HC / HP
+    const isHC = windows.some(w => inWindow(nowM, w));
+
+    return { now, waitMin, waitHours, targetHM, isHC };
+  }
+
+  function update(){
+    const { now, waitMin, waitHours, targetHM, isHC } = compute();
+
+    document.getElementById('now').textContent =
+      `Maintenant : ${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+
+    document.getElementById('status').textContent =
+      `Statut : ${isHC ? 'HEURES CREUSES' : 'HEURES PLEINES'}`;
+
+    document.getElementById('delay').textContent =
+      `Départ différé : ${waitHours}h`;
+
+    if (waitHours === 0){
+      document.getElementById('detail').textContent =
+        `Tu es déjà en heures creuses. Démarre maintenant (0h).`;
+    } else {
+      // waitMin est avant arrondi, waitHours après arrondi machine
+      const hmNextWindow = fmtHMfromMinutes(minutesSinceMidnight(now) + waitMin);
+      document.getElementById('detail').textContent =
+        `Prochaine HC à ${hmNextWindow}. Réglage conseillé : ${waitHours}h (démarrage estimé à ${targetHM}).`;
+    }
+
+    // Prépare le texte à copier
+    window.__copyText = `Départ différé : ${waitHours}h`;
+  }
+
+  document.getElementById('copyBtn').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(window.__copyText || '');
+      const btn = document.getElementById('copyBtn');
+      const old = btn.textContent;
+      btn.textContent = 'Copié ✅';
+      setTimeout(() => btn.textContent = old, 900);
+    } catch (e) {
+      alert('Impossible de copier automatiquement. Texte : ' + (window.__copyText || ''));
+    }
+  });
+
+  update();
+  setInterval(update, 1000);
+})();
+</script>
+</body>
+</html>
